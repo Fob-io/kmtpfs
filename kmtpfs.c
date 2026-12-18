@@ -621,11 +621,16 @@ static int k_listxattr(const char *p, char *l, size_t sz) { (void)p; (void)l; (v
 static int k_chown(const char *p, uid_t u, gid_t g) { (void)p; (void)u; (void)g; return 0; }
 static int k_utimens(const char *p, const struct timespec ts[2]) { (void)p; (void)ts; return 0; }
 static int k_chmod(const char *p, mode_t m) { (void)p; (void)m; return 0; }
+// copyfile (cp, Finder) also sets flags and creation/backup times; without these SETATTR fails with ENOSYS
+static int k_chflags(const char *p, uint32_t f) { (void)p; (void)f; return 0; }
+static int k_settime(const char *p, const struct timespec *tv) { (void)p; (void)tv; return 0; }
+static int k_fsync(const char *p, int d, struct fuse_file_info *fi) { (void)p; (void)d; (void)fi; return 0; }   // data is stored at flush
 
 static struct fuse_operations ops = {
     .getattr = k_getattr, .readdir = k_readdir, .open = k_open, .read = k_read, .write = k_write,
-    .flush = k_flush, .release = k_release, .create = k_create, .truncate = k_truncate, .ftruncate = k_ftruncate,
+    .flush = k_flush, .fsync = k_fsync, .release = k_release, .create = k_create, .truncate = k_truncate, .ftruncate = k_ftruncate,
     .utimens = k_utimens, .chmod = k_chmod, .chown = k_chown,
+    .chflags = k_chflags, .setcrtime = k_settime, .setbkuptime = k_settime, .setchgtime = k_settime,
     .setxattr = k_setxattr, .getxattr = k_getxattr, .listxattr = k_listxattr,
     .unlink = k_unlink, .rmdir = k_rmdir, .mkdir = k_mkdir, .rename = k_rename, .statfs = k_statfs,
 };
