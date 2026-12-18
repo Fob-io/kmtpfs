@@ -1,0 +1,11 @@
+kmtpfs - kit di test (versione 0.2.0, NON pubblica)
+
+1. Copia questa cartella sul Mac di prova (anche in Download va bene).
+2. Apri Terminale, scrivi "bash " (con lo spazio), trascina dentro il file run-test.sh e premi Invio.
+3. Segui le istruzioni gialle: installare il pacchetto, collegare il Kindle, staccarlo e ricollegarlo.
+4. Alla fine sulla Scrivania trovi kmtpfs-report-<data>.zip: rimandalo.
+
+Lo script scrive sul Kindle la cartella documents/kmtpfs-test-kit con 2 EPUB e 1 PDF di prova (finti).
+Puoi cancellarli dal Kindle quando vuoi.
+Per togliere tutto dal Mac: sudo "/Library/Application Support/kmtpfs/uninstall.sh"
+(FUSE-T si toglie a parte: sudo "/Library/Application Support/fuse-t/uninstall.sh")

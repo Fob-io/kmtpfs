@@ -4,3 +4,4 @@ kmtpfs
 pkg/build/
 pkg/*.pkg
 NOTA.md
+testkit/samples/
