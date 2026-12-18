@@ -1,0 +1,6 @@
+kmtpfs
+*.o
+.DS_Store
+pkg/build/
+pkg/*.pkg
+NOTA.md

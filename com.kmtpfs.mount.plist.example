@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- USB-stick behaviour: runs `kindle-mount.sh watch` in the background from login. Plug in the Kindle and it
+     mounts on ~/Kindle (Finder shows "Kindle"); eject in Finder closes the MTP session and it stays unmounted
+     until the Kindle is unplugged and plugged in again.
+     launchd may not read ~/Downloads, ~/Documents or ~/Desktop (macOS privacy, exit 126 "Operation not permitted"),
+     so the agent runs a copy in ~/Library/Application Support/kmtpfs. Install (repeat the cp after every rebuild):
+       mkdir -p ~/Library/Application\ Support/kmtpfs
+       cp kmtpfs kindle-mount.sh ~/Library/Application\ Support/kmtpfs/
+       sed "s|/Users/YOU|$HOME|g" com.kmtpfs.mount.plist.example > ~/Library/LaunchAgents/com.kmtpfs.mount.plist
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.kmtpfs.mount.plist
+     Remove: launchctl bootout gui/$(id -u)/com.kmtpfs.mount ; rm ~/Library/LaunchAgents/com.kmtpfs.mount.plist -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.kmtpfs.mount</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/sh</string>
+    <string>/Users/YOU/Library/Application Support/kmtpfs/kindle-mount.sh</string>
+    <string>watch</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/kmtpfs.log</string>
+</dict></plist>

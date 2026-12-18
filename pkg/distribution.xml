@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Kindle Mount</title>
+  <welcome file="welcome.html" mime-type="text/html"/>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_localSystem="true"/>
+  <allowed-os-versions><os-version min="15.0"/></allowed-os-versions>
+  <installation-check script="needFuseT()"/>
+  <script><![CDATA[
+function needFuseT() {
+  if (system.files.fileExistsAtPath('/usr/local/lib/libfuse-t.dylib')) return true;
+  my.result.type = 'Fatal';
+  my.result.title = 'FUSE-T is required';
+  my.result.message = 'Install FUSE-T first (free, from https://www.fuse-t.org), then run this installer again.';
+  return false;
+}
+  ]]></script>
+  <choices-outline><line choice="default"><line choice="com.kmtpfs.pkg"/></line></choices-outline>
+  <choice id="default"/>
+  <choice id="com.kmtpfs.pkg" visible="false"><pkg-ref id="com.kmtpfs.pkg"/></choice>
+  <pkg-ref id="com.kmtpfs.pkg" onConclusion="none">kmtpfs-component.pkg</pkg-ref>
+</installer-gui-script>

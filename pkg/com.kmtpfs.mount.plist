@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Installed by Kindle-Mount.pkg for every user. Runs the watcher: mount on plug-in, stay ejected until replug.
+     The watcher logs to ~/Library/Logs/kmtpfs.log. -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.kmtpfs.mount</string>
+  <key>ProgramArguments</key><array>
+    <string>/Library/Application Support/kmtpfs/kindle-mount</string>
+    <string>watch</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>ProcessType</key><string>Background</string>
+</dict></plist>

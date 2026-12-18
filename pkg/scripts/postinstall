@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start the watcher now for the logged-in user (other users get it at their next login).
+U=$(stat -f %Su /dev/console)
+[ -z "$U" ] || [ "$U" = root ] && exit 0
+UID_=$(id -u "$U")
+HOME_=$(dscl . -read "/Users/$U" NFSHomeDirectory 2>/dev/null | awk '{print $2}')
+launchctl bootout "gui/$UID_/com.kmtpfs.mount" 2>/dev/null
+# A hand-installed per-user agent with the same label would block this one.
+[ -n "$HOME_" ] && rm -f "$HOME_/Library/LaunchAgents/com.kmtpfs.mount.plist"
+launchctl bootstrap "gui/$UID_" /Library/LaunchAgents/com.kmtpfs.mount.plist
+exit 0

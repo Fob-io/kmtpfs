@@ -1,0 +1,11 @@
+<html><body style="font-family: -apple-system, sans-serif; font-size: 13px">
+<h2>Kindle Mount</h2>
+<p>Shows your Kindle in Finder like a USB stick. Plug it in and it appears as <b>Kindle</b>. Eject it from Finder before you unplug it.</p>
+<ul>
+<li>Requires <a href="https://www.fuse-t.org">FUSE-T</a> (free, no kernel extension). Install it first.</li>
+<li>Tested only on a Kindle Paperwhite Signature Edition (USB id 1949:9981). Other models are not opened.</li>
+<li>Quit Android File Transfer, OpenMTP and similar apps: they hold the Kindle's USB connection.</li>
+<li>The Kindle shows in Finder as a network location, because FUSE-T serves it over NFS.</li>
+</ul>
+<p>Uninstall: <code>sudo "/Library/Application Support/kmtpfs/uninstall.sh"</code></p>
+</body></html>

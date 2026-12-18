@@ -1,0 +1,5 @@
+#!/bin/sh
+# Upgrade: stop the running watcher (and its mount) so the files can be replaced.
+U=$(stat -f %Su /dev/console)
+[ -n "$U" ] && [ "$U" != root ] && launchctl bootout "gui/$(id -u "$U")/com.kmtpfs.mount" 2>/dev/null
+exit 0
