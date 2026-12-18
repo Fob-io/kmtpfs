@@ -12,7 +12,7 @@ Dependencies:
 1. Xcode Command Line Tools (`xcode-select --install`) — `cc`, `make`.
 2. [Homebrew](https://brew.sh).
 3. libmtp and pkg-config: `brew install libmtp pkg-config`.
-4. FUSE-T (userspace, no kext): <https://www.fuse-t.org/> — `brew install --cask macos-fuse-t/homebrew-cask/fuse-t`. It may ask for approval of its helper on first use.
+4. FUSE-T (userspace, no kext): <https://www.fuse-t.org/> — `brew install --cask macos-fuse-t/homebrew-cask/fuse-t`. It may ask for approval of its helper on first use. (The .pkg installer includes it.)
 
 ```sh
 ./install.sh                 # checks dependencies, builds ./kmtpfs
@@ -22,7 +22,7 @@ Nothing is installed system-wide by this repo. `make clean` removes the binary.
 
 ## Installer (.pkg)
 
-`pkg/build-pkg.sh` builds `pkg/Kindle-Mount-<version>.pkg`: universal (Apple silicon + Intel), macOS 15+. It builds libusb 1.0.30 and libmtp 1.1.23 from their release tarballs (checksums pinned) and ships them inside. It installs to `/Library/Application Support/kmtpfs` with a LaunchAgent for every user (`/Library/LaunchAgents/com.kmtpfs.mount.plist`), and starts it for the logged-in user. FUSE-T is not bundled (licence): the installer stops if FUSE-T is missing.
+`pkg/build-pkg.sh` builds `pkg/Kindle-Mount-<version>.pkg`: universal (Apple silicon + Intel), macOS 15+. It builds libusb 1.0.30 and libmtp 1.1.23 from their release tarballs (checksums pinned) and ships them inside. It installs to `/Library/Application Support/kmtpfs` with a LaunchAgent for every user (`/Library/LaunchAgents/com.kmtpfs.mount.plist`), and starts it for the logged-in user. If FUSE-T is missing, the installer first runs the official, notarized FUSE-T 1.2.9 pkg shipped inside it (unchanged, signature checked). FUSE-T is free for non-commercial use; anyone redistributing commercially needs a licence from its authors.
 Uninstall: `sudo "/Library/Application Support/kmtpfs/uninstall.sh"`.
 The pkg is **unsigned**. Downloaded, Gatekeeper blocks it: System Settings → Privacy & Security → Open Anyway. Signing and notarization need an Apple Developer ID.
 
@@ -71,4 +71,4 @@ The write test never removes `documents/kmtpfs-test/` (see ghosts below); remove
 
 ## License
 
-MIT (see [LICENSE](LICENSE)). The installer bundles unmodified libusb and libmtp (LGPL-2.1+) as separate dynamic libraries; their licences are installed in `/Library/Application Support/kmtpfs/licenses`. FUSE-T is not included and has its own terms (free for non-commercial use).
+MIT (see [LICENSE](LICENSE)). The installer bundles unmodified libusb and libmtp (LGPL-2.1+) as separate dynamic libraries, and the unmodified official FUSE-T installer (free for non-commercial use, own terms). All licences are installed in `/Library/Application Support/kmtpfs/licenses`.

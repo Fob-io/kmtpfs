@@ -1,5 +1,13 @@
 #!/bin/sh
-# Upgrade: stop the running watcher (and its mount) so the files can be replaced.
+# 1. Install FUSE-T from its official pkg (shipped next to this script) if it is missing.
+# 2. Upgrade: stop the running watcher (and its mount) so the files can be replaced.
+HERE="$(dirname "$0")"
+if [ ! -e /usr/local/lib/libfuse-t.dylib ]; then
+  echo "kmtpfs: installing FUSE-T"
+  pkgutil --check-signature "$HERE/fuse-t.pkg" | grep -q "Developer ID Installer: alex fishman (6DY7Z4SVDZ)" \
+    || { echo "kmtpfs: FUSE-T pkg signature check failed"; exit 1; }
+  installer -pkg "$HERE/fuse-t.pkg" -target / || { echo "kmtpfs: FUSE-T install failed"; exit 1; }
+fi
 U=$(stat -f %Su /dev/console)
 [ -n "$U" ] && [ "$U" != root ] && launchctl bootout "gui/$(id -u "$U")/com.kmtpfs.mount" 2>/dev/null
 exit 0
