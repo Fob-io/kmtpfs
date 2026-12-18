@@ -10,14 +10,15 @@ How it works: [SPEC.md](SPEC.md).
 
 Kindles released from **October 2024** on connect over **MTP** only, so a Mac doesn't show them in Finder. kmtpfs is for these models:
 
-- Kindle Paperwhite Signature Edition (12th gen, 2024): **tested** (2 units)
+- Kindle Paperwhite Signature Edition (12th gen, 2024): **tested**
+- Kindle Paperwhite Signature Edition (2026, aluminum back): **tested**
 - Kindle Paperwhite (12th gen, 2024)
 - Kindle (11th gen, 2024)
 - Kindle Colorsoft and Colorsoft Signature Edition (2024)
 - Kindle Scribe (2024), Kindle Scribe (3rd gen, 2025), Kindle Scribe Colorsoft (2025)
 - 2026 models: Kindle, Kindle Paperwhite, Kindle Colorsoft
 
-Only the first one has been tested. kmtpfs opens USB id `1949:9981` by default: if your Kindle uses another id, see "Other models" under [Manual install / development](#manual-install--development) and please open an issue.
+Only the two marked as tested have been tried. kmtpfs opens USB id `1949:9981` by default: if your Kindle uses another id, see "Other models" under [Manual install / development](#manual-install--development) and please open an issue.
 
 ## Install (recommended)
 
@@ -100,7 +101,7 @@ The write test never removes `documents/kmtpfs-test/` (see ghosts below); remove
 - Replacing/overwriting a file deletes the old object before sending the new one (the Kindle maps objects to paths). A failed send keeps the *new* data in `~/kmtpfs-recovered` but the old content is gone.
 - `close()` may return before the upload ends on FUSE-T and the error may not reach the caller: check the log, `stop` before unplugging.
 - Ghost objects: a folder that held deleted files cannot be removed until the Kindle restarts. Ghost entries are hidden.
-- No rename between folders (`mv` copies then deletes). Finder drag & drop not tested. One storage only. Names are compared bytewise (no NFC/NFD normalization). Not for other devices.
+- No rename between folders (`mv` copies then deletes). Finder drag & drop not tested. One storage only. Not for other devices.
 
 ## License
 
