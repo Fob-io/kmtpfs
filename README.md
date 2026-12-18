@@ -1,32 +1,48 @@
 # kmtpfs
 
-Mount a Kindle as a normal volume on macOS **without kernel extensions**.
-macOS only sees a Kindle as an MTP device (never as a disk), so Finder shows nothing. kmtpfs is a small FUSE filesystem (C) on top of [FUSE-T](https://www.fuse-t.org/) and [libmtp](https://libmtp.sourceforge.net/): one MTP session stays open, so Finder, `ls`, `cp`, scripts work without replugging between operations.
+**kmtpfs** (**K**indle **MTP** **f**ile**s**ystem) shows a Kindle in Finder like a USB stick, on macOS, **without kernel extensions**.
+
+MTP (Media Transfer Protocol) is the only way newer Kindles talk over USB. Unlike a USB stick, an MTP device is not a disk, so macOS does not mount it and Finder shows nothing. kmtpfs is a filesystem that translates Finder's file operations into MTP commands.
+Under the hood it is a small FUSE filesystem (C) on top of [FUSE-T](https://www.fuse-t.org/) and [libmtp](https://libmtp.sourceforge.net/): one MTP session stays open, so Finder, `ls`, `cp`, scripts work without replugging between operations.
 How it works: [SPEC.md](SPEC.md).
 
 Developed on a Kindle Paperwhite Signature Edition (firmware 5.20.x, jailbroken, USB id `1949:9981`), macOS 27, Apple silicon; also checked read-only on a second, newer Paperwhite Signature Edition with the same USB id. Only that vendor/product id is opened (override: `KMTPFS_VID`, `KMTPFS_PID`, hex). Other devices are untested.
 
-## Install
+## Install (recommended)
+
+1. Download `Kindle-Mount-<version>.pkg` from [Releases](https://github.com/Fob-io/kmtpfs/releases).
+2. Open it and follow the installer. It is **unsigned**: if macOS blocks it, go to System Settings → Privacy & Security → **Open Anyway**.
+3. Plug in the Kindle and unlock it. It appears in Finder as **Kindle**.
+4. Before unplugging, eject it in Finder, as with a USB stick.
+
+That's all. Nothing else to install: if [FUSE-T](https://www.fuse-t.org/) is missing, the installer runs its official, notarized installer first. It may ask you to approve FUSE-T's helper the first time.
+Requirements: macOS 15 or later, Apple silicon or Intel.
+
+How it behaves:
+- Plug in → mounts by itself. Eject → stays unmounted until you unplug and plug in again. Unplugged without eject → the volume disappears after ~10 s.
+- Finder lists the Kindle under Locations as a network server named "Kindle", because FUSE-T serves it over NFS.
+- Unlock the Kindle and keep its screen on while copying. Delete in Finder with Cmd+Opt+Backspace (the Trash cannot live on the Kindle).
+- Log: `~/Library/Logs/kmtpfs.log`.
+
+Uninstall: `sudo "/Library/Application Support/kmtpfs/uninstall.sh"` (FUSE-T is left in place; it has its own `uninstall.sh` in `/Library/Application Support/fuse-t`).
+
+The installer puts everything in `/Library/Application Support/kmtpfs` (kmtpfs, the watcher, bundled libusb 1.0.30 and libmtp 1.1.23) and a LaunchAgent for every user in `/Library/LaunchAgents/com.kmtpfs.mount.plist`.
+
+## Manual install / development
+
+For testing or building from source.
 
 Dependencies:
 1. Xcode Command Line Tools (`xcode-select --install`) — `cc`, `make`.
 2. [Homebrew](https://brew.sh).
 3. libmtp and pkg-config: `brew install libmtp pkg-config`.
-4. FUSE-T (userspace, no kext): <https://www.fuse-t.org/> — `brew install --cask macos-fuse-t/homebrew-cask/fuse-t`. It may ask for approval of its helper on first use. (The .pkg installer includes it.)
+4. FUSE-T (userspace, no kext): `brew install --cask macos-fuse-t/homebrew-cask/fuse-t`. It may ask for approval of its helper on first use.
 
 ```sh
 ./install.sh                 # checks dependencies, builds ./kmtpfs
 ./install.sh --install-deps  # same, and runs the brew commands above for what is missing
 ```
-Nothing is installed system-wide by this repo. `make clean` removes the binary.
-
-## Installer (.pkg)
-
-`pkg/build-pkg.sh` builds `pkg/Kindle-Mount-<version>.pkg`: universal (Apple silicon + Intel), macOS 15+. It builds libusb 1.0.30 and libmtp 1.1.23 from their release tarballs (checksums pinned) and ships them inside. It installs to `/Library/Application Support/kmtpfs` with a LaunchAgent for every user (`/Library/LaunchAgents/com.kmtpfs.mount.plist`), and starts it for the logged-in user. If FUSE-T is missing, the installer first runs the official, notarized FUSE-T 1.2.9 pkg shipped inside it (unchanged, signature checked). FUSE-T is free for non-commercial use; anyone redistributing commercially needs a licence from its authors.
-Uninstall: `sudo "/Library/Application Support/kmtpfs/uninstall.sh"`.
-The pkg is **unsigned**. Downloaded, Gatekeeper blocks it: System Settings → Privacy & Security → Open Anyway. Signing and notarization need an Apple Developer ID.
-
-## Use
+Nothing is installed system-wide this way. `make clean` removes the binary.
 
 ```sh
 ./kindle-mount.sh start --ro   # read-only (safe)
@@ -36,12 +52,11 @@ The pkg is **unsigned**. Downloaded, Gatekeeper blocks it: System Settings → P
 ./kindle-mount.sh watch        # like a USB stick: mount on plug-in, stay ejected until replug
 open ~/Kindle                  # shows in Finder as "Kindle"
 ```
-Mount point `~/Kindle` (override with `KINDLE_MNT`; Finder names the volume after this folder), log `~/Library/Logs/kmtpfs.log`, `KMTPFS_TRACE=1` for per-operation tracing.
-Eject in Finder closes the MTP session cleanly. Finder still lists the Kindle under Locations as a network server (named "Kindle"), because FUSE-T serves it over NFS.
+Mount point `~/Kindle` (override with `KINDLE_MNT`; Finder names the volume after this folder), log `~/Library/Logs/kmtpfs.log`, `KMTPFS_TRACE=1` for per-operation tracing. Copy quietly with `rsync -rt --no-perms --no-xattrs src/ ~/Kindle/documents/dest/` (plain `cp` prints xattr errors but copies the data).
 
-Automatic mount on plug-in: `com.kmtpfs.mount.plist.example` is a LaunchAgent that runs `kindle-mount.sh watch` from login (install steps inside the file). The agent runs a copy of `kmtpfs` and `kindle-mount.sh` in `~/Library/Application Support/kmtpfs`, because launchd may not read `~/Downloads`; copy them again after a rebuild. Remove: `launchctl bootout gui/$(id -u)/com.kmtpfs.mount`, then delete the plist.
+Automatic mount without the pkg: `com.kmtpfs.mount.plist.example` is a per-user LaunchAgent that runs `kindle-mount.sh watch` from login (install steps inside the file). It runs a copy in `~/Library/Application Support/kmtpfs`, because launchd may not read `~/Downloads`; copy again after a rebuild. Remove: `launchctl bootout gui/$(id -u)/com.kmtpfs.mount`, then delete the plist.
 
-Tips: unlock the Kindle and keep its screen on while working. In Finder, delete with Cmd+Opt+Backspace (the Trash cannot live on the Kindle). Copy quietly with `rsync -rt --no-perms --no-xattrs src/ ~/Kindle/documents/dest/` (plain `cp` prints xattr errors but copies the data).
+Building the installer: `pkg/build-pkg.sh` makes `pkg/Kindle-Mount-<version>.pkg` (universal, macOS 15+). It builds libusb and libmtp from their release tarballs (checksums pinned) and ships the official FUSE-T pkg unchanged (signature checked before it runs). Signing and notarization need an Apple Developer ID.
 
 ## Tests
 
