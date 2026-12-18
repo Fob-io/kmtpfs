@@ -6,7 +6,18 @@ MTP (Media Transfer Protocol) is the only way newer Kindles talk over USB. Unlik
 Under the hood it is a small FUSE filesystem (C) on top of [FUSE-T](https://www.fuse-t.org/) and [libmtp](https://libmtp.sourceforge.net/): one MTP session stays open, so Finder, `ls`, `cp`, scripts work without replugging between operations.
 How it works: [SPEC.md](SPEC.md).
 
-Developed on a Kindle Paperwhite Signature Edition (firmware 5.20.x, jailbroken, USB id `1949:9981`), macOS 27, Apple silicon; also checked read-only on a second, newer Paperwhite Signature Edition with the same USB id. Only that vendor/product id is opened (override: `KMTPFS_VID`, `KMTPFS_PID`, hex). Other devices are untested.
+## Which Kindles
+
+Kindles released from **October 2024** on connect over **MTP** only, so a Mac doesn't show them in Finder. kmtpfs is for these models:
+
+- Kindle Paperwhite Signature Edition (12th gen, 2024): **tested** (2 units)
+- Kindle Paperwhite (12th gen, 2024)
+- Kindle (11th gen, 2024)
+- Kindle Colorsoft and Colorsoft Signature Edition (2024)
+- Kindle Scribe (2024), Kindle Scribe (3rd gen, 2025), Kindle Scribe Colorsoft (2025)
+- 2026 models: Kindle, Kindle Paperwhite, Kindle Colorsoft
+
+Only the first one has been tested. kmtpfs opens USB id `1949:9981` by default: if your Kindle uses another id, see "Other models" under [Manual install / development](#manual-install--development) and please open an issue.
 
 ## Install (recommended)
 
@@ -53,6 +64,13 @@ Nothing is installed system-wide this way. `make clean` removes the binary.
 open ~/Kindle                  # shows in Finder as "Kindle"
 ```
 Mount point `~/Kindle` (override with `KINDLE_MNT`; Finder names the volume after this folder), log `~/Library/Logs/kmtpfs.log`, `KMTPFS_TRACE=1` for per-operation tracing. Copy quietly with `rsync -rt --no-perms --no-xattrs src/ ~/Kindle/documents/dest/` (plain `cp` prints xattr errors but copies the data).
+
+Other models: kmtpfs opens only the USB device whose vendor and product id match, by default `1949:9981` (Amazon, Paperwhite Signature Edition 2024). If your Kindle uses MTP with another id, override both ids, in hex, without `0x`:
+```sh
+ioreg -p IOUSB -l -w0 | grep -E '"USB Product Name"|"idVendor"|"idProduct"'   # ids are shown in decimal: 6473 = 0x1949
+KMTPFS_VID=1949 KMTPFS_PID=abcd ./kindle-mount.sh start --ro                     # try read-only first
+```
+`kindle-mount.sh` (including `watch`) and `kmtpfs` both read these variables. If it works, please open an issue with the model and id so it can be added.
 
 Automatic mount without the pkg: `com.kmtpfs.mount.plist.example` is a per-user LaunchAgent that runs `kindle-mount.sh watch` from login (install steps inside the file). It runs a copy in `~/Library/Application Support/kmtpfs`, because launchd may not read `~/Downloads`; copy again after a rebuild. Remove: `launchctl bootout gui/$(id -u)/com.kmtpfs.mount`, then delete the plist.
 
