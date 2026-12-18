@@ -32,7 +32,9 @@ Finder / shell ──► macOS NFS client ──► FUSE-T (userspace NFSv4 serv
 - Replacing a file is not atomic: if the send fails after the old object was deleted, the old content is gone; the new data is in `~/kmtpfs-recovered/`.
 
 ## macOS junk
-`._*`, `.DS_Store`, `.metadata_never_index`, `.hidden` live in RAM only (≤ 1 MiB each, 256 slots) and never reach the Kindle. `.Trashes`, `.fseventsd`, `.Spotlight-V100`, `.TemporaryItems` cannot be created (`EPERM`). Extended attributes, chmod, chown, utimens are accepted and ignored.
+`._*`, `.DS_Store`, `.metadata_never_index`, `.hidden` live in RAM only (≤ 1 MiB each, no count limit) and never reach the Kindle. macOS keeps xattrs (notably `com.apple.quarantine`, copied onto every copy of a downloaded file) in those `._` files, so the mount must not use FUSE-T's `noappledouble`, and never `namedattr` (a quarantined copy then panicked macOS 27.2).
+
+Names are matched Unicode-normalization-insensitively (NFC and NFD forms of a name find the same object: macOS uses both, e.g. readdir returns NFD); names on the Kindle are stored as given. `.Trashes`, `.fseventsd`, `.Spotlight-V100`, `.TemporaryItems` cannot be created (`EPERM`). Extended attributes, chmod, chown, utimens are accepted and ignored.
 
 ## Cache
 Per-folder listings, 10 s TTL, one node per folder (refilled in place), all marked stale after any write or session change. A listing error is never cached as an empty folder.

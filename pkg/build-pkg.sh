@@ -46,7 +46,7 @@ fi
 
 rm -rf "$ROOT"; mkdir -p "$APP/lib" "$APP/licenses" "$ROOT/Library/LaunchAgents"
 cc $CF -Wall -Wextra -D_FILE_OFFSET_BITS=64 -I"$PREFIX/include" $(pkg-config --cflags fuse-t) $(PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" pkg-config --cflags libusb-1.0) \
-   -o "$APP/kmtpfs" "$SRC/kmtpfs.c" -L"$PREFIX/lib" -lmtp $(pkg-config --libs fuse-t)
+   -o "$APP/kmtpfs" "$SRC/kmtpfs.c" -L"$PREFIX/lib" -lmtp $(pkg-config --libs fuse-t) -framework CoreFoundation
 cp "$PREFIX/lib/libmtp.9.dylib" "$PREFIX/lib/libusb-1.0.0.dylib" "$APP/lib/"
 chmod 755 "$APP/lib/"*.dylib
 

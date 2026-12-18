@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <CoreFoundation/CoreFoundation.h>
 
 #define ROOT LIBMTP_FILES_AND_FOLDERS_ROOT
 #define TTL 10              // seconds a directory listing stays cached
@@ -36,12 +37,39 @@ static int vid = 0x1949, pid = 0x9981;    // Kindle; override with KMTPFS_VID / 
 
 // ---------------------------------------------------------------- device session
 
-typedef struct { uint32_t id; char *name; int dir; uint64_t size; time_t mtime; } ent_t;
+typedef struct { uint32_t id; char *name; int dir; uint64_t size; time_t mtime; char *key; } ent_t;   // key: name in NFC, for lookups
 typedef struct dircache { uint32_t parent; time_t at; ent_t *e; int n; struct dircache *next; } dircache_t;
 static dircache_t *cache;
 
-static void dir_clear(dircache_t *c) { for (int i = 0; i < c->n; i++) free(c->e[i].name); free(c->e); c->e = NULL; c->n = 0; }
-static void cache_flush(void) { for (dircache_t *c = cache; c; c = c->next) c->at = 0; }   // keep nodes, mark stale
+static void dir_clear(dircache_t *c) { for (int i = 0; i < c->n; i++) { free(c->e[i].name); free(c->e[i].key); } free(c->e); c->e = NULL; c->n = 0; }
+
+// A name in Unicode NFC (malloc'd). macOS hands the same accented name to us sometimes composed (NFC), sometimes
+// decomposed (NFD, e.g. names from readdir), so lookups compare NFC forms. Names on the Kindle stay as they are.
+static char *nfc(const char *s) {
+    const unsigned char *q = (const unsigned char *)s;
+    while (*q && *q < 128) q++;
+    if (!*q) return strdup(s);   // ASCII: already NFC
+    char *o = NULL;
+    CFMutableStringRef m = CFStringCreateMutable(NULL, 0);
+    if (m) {
+        CFStringAppendCString(m, s, kCFStringEncodingUTF8);
+        if (CFStringGetLength(m)) {   // 0 = not valid UTF-8: compare raw
+            CFStringNormalize(m, kCFStringNormalizationFormC);
+            CFIndex n = CFStringGetMaximumSizeForEncoding(CFStringGetLength(m), kCFStringEncodingUTF8) + 1;
+            if ((o = malloc(n)) && !CFStringGetCString(m, o, n, kCFStringEncodingUTF8)) { free(o); o = NULL; }
+        }
+        CFRelease(m);
+    }
+    return o ? o : strdup(s);
+}
+// Folders report this as their change time: it moves whenever a name is added or removed anywhere, so the
+// NFS client drops a folder listing it cached. MTP folder dates never change, and a stale listing makes the
+// kernel fail to reuse the ._ file it just made (quarantined copies then end as 0-byte files).
+static struct timespec names_changed;
+static void cache_flush(void) {   // keep nodes, mark stale
+    for (dircache_t *c = cache; c; c = c->next) c->at = 0;
+    clock_gettime(CLOCK_REALTIME, &names_changed);
+}
 
 static int open_device(void) {
     LIBMTP_raw_device_t *raw = NULL; int count = 0;
@@ -112,8 +140,9 @@ static dircache_t *list_dir(uint32_t parent) {
                 if (!ne) { LIBMTP_destroy_file_t(f); f = nx; continue; }
                 c->e = ne;
             }
-            char *nm = strdup(f->filename);
-            if (nm) c->e[c->n++] = (ent_t){ f->item_id, nm, f->filetype == LIBMTP_FILETYPE_FOLDER, f->filesize, f->modificationdate };
+            char *nm = strdup(f->filename), *key = nfc(f->filename);
+            if (nm && key) c->e[c->n++] = (ent_t){ f->item_id, nm, f->filetype == LIBMTP_FILETYPE_FOLDER, f->filesize, f->modificationdate, key };
+            else { free(nm); free(key); }
         }
         LIBMTP_destroy_file_t(f);
         f = nx;
@@ -125,7 +154,7 @@ static dircache_t *list_dir(uint32_t parent) {
 // Resolve "/a/b/c". The root is a synthetic directory with id ROOT.
 static int resolve(const char *path, ent_t *out) {
     uint32_t cur = ROOT;
-    ent_t e = { ROOT, NULL, 1, 0, 0 };
+    ent_t e = { ROOT, NULL, 1, 0, 0, NULL };
     char *dup = strdup(path), *save = NULL;
     if (!dup) return -ENOMEM;
     for (char *t = strtok_r(dup, "/", &save); t; t = strtok_r(NULL, "/", &save)) {
@@ -133,8 +162,11 @@ static int resolve(const char *path, ent_t *out) {
         dircache_t *c = list_dir(cur);
         if (!c) { free(dup); return -EIO; }
         int found = 0;
+        char *k = nfc(t);
+        if (!k) { free(dup); return -ENOMEM; }
         for (int i = 0; i < c->n; i++)
-            if (!strcmp(c->e[i].name, t)) { e = c->e[i]; found = 1; break; }
+            if (!strcmp(c->e[i].key, k)) { e = c->e[i]; found = 1; break; }
+        free(k);
         if (!found) { free(dup); return -ENOENT; }
         cur = e.id;
     }
@@ -163,9 +195,9 @@ static int resolve_parent(const char *path, uint32_t *parent, char **base) {
 
 // ---------------------------------------------------------------- macOS junk: kept in RAM, never sent to the Kindle
 
-typedef struct { char *path; char *data; size_t len; int open, unlinked; } mem_t;
-#define NMEM 256
-static mem_t memf[NMEM];
+typedef struct { char *path; char *data; size_t len; int open, unlinked; struct timespec mt; } mem_t;
+static void mem_touch(mem_t *m) { clock_gettime(CLOCK_REALTIME, &m->mt); }   // stable times: NFS treats a moving mtime as a changed file
+static mem_t **memf; static int nmem;   // grows: every quarantined copy leaves a ._ sidecar here
 
 static int is_junk_dir(const char *b) { return !strcmp(b, ".Trashes") || !strcmp(b, ".fseventsd") || !strcmp(b, ".Spotlight-V100") || !strcmp(b, ".TemporaryItems"); }
 static int is_junk_file(const char *b) { return !strncmp(b, "._", 2) || !strcmp(b, ".DS_Store") || !strcmp(b, ".metadata_never_index") || !strcmp(b, ".hidden"); }
@@ -177,16 +209,25 @@ static int in_junk_dir(const char *p) {   // any path component is a junk direct
 }
 static int is_mem(const char *p) { return is_junk_file(base_of(p)); }
 
-static mem_t *mem_find(const char *p) {
-    for (int i = 0; i < NMEM; i++) if (memf[i].path && !memf[i].unlinked && !strcmp(memf[i].path, p)) return &memf[i];
-    return NULL;
+static mem_t *mem_find(const char *p) {   // paths are kept in NFC
+    char *k = nfc(p); mem_t *r = NULL;
+    for (int i = 0; k && i < nmem && !r; i++) if (memf[i]->path && !memf[i]->unlinked && !strcmp(memf[i]->path, k)) r = memf[i];
+    free(k);
+    return r;
 }
 static mem_t *mem_new(const char *p) {
-    for (int i = 0; i < NMEM; i++) if (!memf[i].path) {
-        memf[i] = (mem_t){ strdup(p), NULL, 0, 0, 0 };
-        return memf[i].path ? &memf[i] : NULL;
+    mem_t *m = NULL;
+    for (int i = 0; i < nmem && !m; i++) if (!memf[i]->path) m = memf[i];
+    if (!m) {   // handles point at entries, so entries never move: grow the pointer table only
+        mem_t **g = realloc(memf, (nmem + 1) * sizeof *g);
+        if (!g) return NULL;
+        memf = g;
+        if (!(m = calloc(1, sizeof *m))) return NULL;
+        memf[nmem++] = m;
     }
-    return NULL;
+    *m = (mem_t){ nfc(p), NULL, 0, 0, 0, { 0, 0 } };
+    mem_touch(m);
+    return m->path ? m : NULL;
 }
 static void mem_drop(mem_t *m) {   // freed now unless a handle is still open (then at its release)
     if (m->open) { m->unlinked = 1; return; }
@@ -273,14 +314,14 @@ static int x_getattr(const char *path, struct stat *st) {
         mem_t *m = mem_find(path);
         if (!m) return -ENOENT;
         st->st_mode = S_IFREG | 0644; st->st_nlink = 1; st->st_size = m->len;
-        st->st_mtime = st->st_atime = st->st_ctime = time(NULL);
+        st->st_mtimespec = st->st_atimespec = st->st_ctimespec = m->mt;
         return 0;
     }
     ent_t e;
     int rc = resolve(path, &e);
     if (rc) return rc;
     st->st_mtime = st->st_atime = st->st_ctime = e.mtime ? e.mtime : time(NULL);
-    if (e.dir) { st->st_mode = S_IFDIR | 0755; st->st_nlink = 2; }
+    if (e.dir) { st->st_mode = S_IFDIR | 0755; st->st_nlink = 2; if (names_changed.tv_sec) st->st_ctimespec = names_changed; }
     else { st->st_mode = S_IFREG | 0644; st->st_nlink = 1; st->st_size = e.size; }
     return 0;
 }
@@ -368,6 +409,7 @@ static int x_write(const char *path, const char *buf, size_t size, off_t off, st
             m->data = nd; m->len = off + size;
         }
         memcpy(m->data + off, buf, size);
+        mem_touch(m);
         return (int)size;
     }
     if (h->tmp < 0) return -EBADF;
@@ -399,9 +441,9 @@ static int x_create(const char *path, mode_t mode, struct fuse_file_info *fi) {
     fh_t *h = new_fh();
     if (!h) return -ENOMEM;
     if (is_mem(path)) {
-        mem_t *m = mem_find(path); if (!m) m = mem_new(path);
+        mem_t *m = mem_find(path); if (!m && (m = mem_new(path))) cache_flush();
         if (!m) { free(h); return -ENOSPC; }
-        free(m->data); m->data = NULL; m->len = 0; m->open++; h->mem = m;
+        free(m->data); m->data = NULL; m->len = 0; m->open++; h->mem = m; mem_touch(m);
         fi->fh = (uint64_t)(uintptr_t)h;
         return 0;
     }
@@ -420,7 +462,7 @@ static int x_create(const char *path, mode_t mode, struct fuse_file_info *fi) {
 }
 
 static int truncate_path(const char *path, off_t size) {
-    if (is_mem(path)) { mem_t *m = mem_find(path); if (m && (size_t)size < m->len) m->len = size; return 0; }
+    if (is_mem(path)) { mem_t *m = mem_find(path); if (m && (size_t)size < m->len) { m->len = size; mem_touch(m); } return 0; }
     if (readonly) return -EROFS;
     ent_t e; int rc = resolve(path, &e);
     if (rc) return rc;
@@ -444,7 +486,7 @@ static int x_ftruncate(const char *path, off_t size, struct fuse_file_info *fi) 
 }
 
 static int x_unlink(const char *path) {
-    if (is_mem(path)) { mem_t *m = mem_find(path); if (!m) return -ENOENT; mem_drop(m); return 0; }
+    if (is_mem(path)) { mem_t *m = mem_find(path); if (!m) return -ENOENT; mem_drop(m); cache_flush(); return 0; }
     if (readonly) return -EROFS;
     ent_t e; int rc = resolve(path, &e);
     if (rc) return rc;
@@ -505,8 +547,9 @@ static int x_rename(const char *from, const char *to) {
     if (is_mem(from)) {   // sidecars: follow the rename in RAM, or drop if the target is a real name
         mem_t *m = mem_find(from);
         if (!m) return -ENOENT;
+        cache_flush();
         if (!is_mem(to)) { mem_drop(m); return 0; }
-        char *np = strdup(to); mem_t *old = mem_find(to);
+        char *np = nfc(to); mem_t *old = mem_find(to);
         if (!np) return -ENOMEM;
         if (old) mem_drop(old);
         free(m->path); m->path = np;
@@ -521,6 +564,7 @@ static int x_rename(const char *from, const char *to) {
     if ((rc = resolve_parent(to, &p2, &b2))) { free(b1); return rc; }
     if (p1 != p2) { rc = -EXDEV; goto out; }   // MTP move between folders is not wired up; checked BEFORE touching the target
     int has_old = !resolve(to, &old);
+    if (has_old && old.id == e.id) { rc = rename_obj(e.id, b2); goto out; }   // same file, other Unicode form of its name
     if (has_old) {
         if (old.dir || e.dir) { rc = (old.dir && e.dir) ? -ENOTEMPTY : (old.dir ? -EISDIR : -ENOTDIR); goto out; }
         // file over file: park the source under a temp name, delete the target, then finish; undo on failure
@@ -568,6 +612,8 @@ W(int, rename,   (const char *a, const char *b), (a, b))
 W(int, statfs,   (const char *p, struct statvfs *sv), (p, sv))
 
 // MTP has no permissions, times or xattrs: accept and drop (macOS tools expect these calls to succeed).
+// Without FUSE-T's namedattr option these xattr calls never come: the kernel keeps xattrs in ._ files
+// (RAM sidecars above). Never turn namedattr on: copying a quarantined file then panicked macOS 27.2.
 static int k_setxattr(const char *p, const char *n, const char *v, size_t sz, int fl, uint32_t pos) { (void)p; (void)n; (void)v; (void)sz; (void)fl; (void)pos; return 0; }
 static int k_getxattr(const char *p, const char *n, char *v, size_t sz, uint32_t pos) { (void)p; (void)n; (void)v; (void)sz; (void)pos; return -ENOATTR; }
 static int k_listxattr(const char *p, char *l, size_t sz) { (void)p; (void)l; (void)sz; return 0; }
@@ -633,7 +679,9 @@ int main(int argc, char **argv) {
     char *nargv[64]; int n = 0;
     for (int i = 0; i < argc && n < 58; i++) nargv[n++] = argv[i];
     // -s: single thread. volname = volume name, location = server name Finder shows (FUSE-T default "fuse-t").
-    nargv[n++] = "-f"; nargv[n++] = "-s"; nargv[n++] = "-o"; nargv[n++] = "volname=Kindle,location=Kindle,noappledouble";
+    // No noappledouble: the kernel stores xattrs (com.apple.quarantine on every copy of a downloaded file) in ._
+    // files, kept in RAM here. If it cannot, the copy aborts with EPERM and leaves a 0-byte file.
+    nargv[n++] = "-f"; nargv[n++] = "-s"; nargv[n++] = "-o"; nargv[n++] = "volname=Kindle,location=Kindle";
     // On unmount (Finder eject) FUSE-T closes its socket; without this the next write kills us with SIGPIPE
     // before the MTP session is closed below. A no-op handler, not SIG_IGN: libfuse's signal teardown resets
     // SIG_IGN to the default action but leaves a handler it did not install alone.
