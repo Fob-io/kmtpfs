@@ -353,7 +353,7 @@ static int x_open(const char *path, struct fuse_file_info *fi) {
     if (is_mem(path)) {
         mem_t *m = mem_find(path);
         if (!m) { free(h); return -ENOENT; }
-        if (fi->flags & O_TRUNC) { free(m->data); m->data = NULL; m->len = 0; }
+        if (fi->flags & O_TRUNC) { free(m->data); m->data = NULL; m->len = 0; mem_touch(m); }
         m->open++; h->mem = m;
         fi->fh = (uint64_t)(uintptr_t)h;
         return 0;
@@ -551,6 +551,7 @@ static int x_rename(const char *from, const char *to) {
         if (!is_mem(to)) { mem_drop(m); return 0; }
         char *np = nfc(to); mem_t *old = mem_find(to);
         if (!np) return -ENOMEM;
+        if (old == m) { free(np); return 0; }   // same sidecar, other Unicode form of its name
         if (old) mem_drop(old);
         free(m->path); m->path = np;
         return 0;

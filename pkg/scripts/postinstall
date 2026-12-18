@@ -10,7 +10,8 @@ HOME_=$(dscl . -read "/Users/$U" NFSHomeDirectory 2>/dev/null | awk '{print $2}'
 [ -n "$HOME_" ] && rm -f "$HOME_/Library/LaunchAgents/com.kmtpfs.mount.plist"
 launchctl bootout "$SVC" 2>/dev/null
 # On upgrade the old instance may still be shutting down (bootstrap then fails with error 5): wait, then retry.
-for i in 1 2 3 4 5 6 7 8 9 10; do launchctl print "$SVC" >/dev/null 2>&1 || break; sleep 1; done
+# Wait past launchd's 20 s exit timeout, so a slow exit is not mistaken for "already running".
+for i in $(seq 30); do launchctl print "$SVC" >/dev/null 2>&1 || break; sleep 1; done
 launchctl enable "$SVC" 2>/dev/null
 for i in 1 2 3 4 5 6 7 8 9 10; do
   launchctl bootstrap "gui/$UID_" "$PLIST" 2>/dev/null && { echo "kmtpfs: agent started"; exit 0; }
