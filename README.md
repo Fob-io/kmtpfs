@@ -1,6 +1,6 @@
-# kmtpfs
+# kmtpfs (Kindle MTP filesystem)
 
-**kmtpfs** (**K**indle **MTP** **f**ile**s**ystem) shows a Kindle in Finder like a USB stick, on macOS, **without kernel extensions**.
+Shows a Kindle in Finder like a USB stick, on macOS, **without kernel extensions**.
 
 MTP (Media Transfer Protocol) is the only way newer Kindles talk over USB. Unlike a USB stick, an MTP device is not a disk, so macOS does not mount it and Finder shows nothing. kmtpfs is a filesystem that translates Finder's file operations into MTP commands.
 Under the hood it is a small FUSE filesystem (C) on top of [FUSE-T](https://www.fuse-t.org/) and [libmtp](https://libmtp.sourceforge.net/): one MTP session stays open, so Finder, `ls`, `cp`, scripts work without replugging between operations.
