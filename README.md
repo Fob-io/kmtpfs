@@ -63,7 +63,7 @@ Nothing is installed system-wide this way. `make clean` removes the binary.
 ./kindle-mount.sh watch        # like a USB stick: mount on plug-in, stay ejected until replug
 open ~/Kindle                  # shows in Finder as "Kindle"
 ```
-Mount point `~/Kindle` (override with `KINDLE_MNT`; Finder names the volume after this folder), log `~/Library/Logs/kmtpfs.log`, `KMTPFS_TRACE=1` for per-operation tracing. Copy quietly with `rsync -rt --no-perms --no-xattrs src/ ~/Kindle/documents/dest/` (plain `cp` prints xattr errors but copies the data).
+Mount point `~/Kindle` (override with `KINDLE_MNT`; Finder names the volume after this folder), log `~/Library/Logs/kmtpfs.log`, `KMTPFS_TRACE=1` for per-operation tracing. Copy with Finder, `cp`, or `rsync -rt --no-perms src/ ~/Kindle/documents/dest/` (extended attributes, such as the quarantine flag of downloaded files, are kept in RAM and never reach the Kindle).
 
 Other models: kmtpfs opens only the USB device whose vendor and product id match, by default `1949:9981` (Amazon, Paperwhite Signature Edition 2024). If your Kindle uses MTP with another id, override both ids, in hex, without `0x`:
 ```sh
