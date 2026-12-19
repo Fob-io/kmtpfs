@@ -5,7 +5,7 @@
 # and run by preinstall only when FUSE-T is missing (FUSE-T licence: free for non-commercial use, notice kept).
 # Needs: Xcode Command Line Tools, pkg-config, FUSE-T. Usage: pkg/build-pkg.sh   (output in pkg/)
 set -eu
-VERSION=0.2.1
+VERSION=0.2.2
 MINOS=15.0
 ARCHS="-arch arm64 -arch x86_64"
 LIBUSB_URL=https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2

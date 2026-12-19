@@ -17,12 +17,27 @@ present() {
     $0 ~ "\"idProduct\" = " p "$" { hp = 1 }
     END { if (hv && hp) f = 1; exit !f }'
 }
+# Mounted but dead (Kindle replugged or switched to another USB mode): listing fails or hangs.
+healthy() { perl -e 'alarm 5; exec @ARGV' ls "$MNT" >/dev/null 2>&1; }
+drop() {   # remove a mount whose device is gone, and the kmtpfs process behind it
+  diskutil unmount force "$MNT" >/dev/null 2>&1 || umount -f "$MNT" 2>/dev/null
+  pkill -f "kmtpfs $MNT -f" 2>/dev/null; sleep 1
+}
+why_absent() {   # say what the Kindle is doing instead of MTP
+  if ioreg -p IOUSB -w0 | grep -qi rndis; then
+    echo "Kindle is on USB as a network gadget (USBNetwork), not MTP. Turn USBNetwork off (Jobman/KUAL or KOReader) or replug it."
+  else echo "Kindle is not on the USB bus as MTP ($(printf %04x "$VID"):$(printf %04x "$PID_USB")). Plug it in and wake the screen."; fi
+}
 log() { echo "$(date '+%F %T') kindle-mount: $*" >>"$LOG"; }
 OPT=""; [ "${2:-}" = "--ro" ] && OPT="-o ro"
 case "${1:-status}" in
   start)
     mkdir -p "$MNT"
-    mounted && { echo "already mounted on $MNT"; exit 0; }
+    if mounted; then
+      healthy && { echo "already mounted on $MNT"; exit 0; }
+      echo "stale mount on $MNT, removing it"; drop
+    fi
+    present || { echo "$(why_absent)"; exit 1; }
     [ -x "$DIR/kmtpfs" ] || { echo "kmtpfs not built: run ./install.sh"; exit 1; }
     # shellcheck disable=SC2086
     nohup "$DIR/kmtpfs" "$MNT" -f $OPT >>"$LOG" 2>&1 &
@@ -34,8 +49,11 @@ case "${1:-status}" in
     done
     kill "$PID" 2>/dev/null
     echo "mount failed; last log lines:"; tail -5 "$LOG"; exit 1 ;;
-  stop)   mounted || { echo "not mounted"; exit 0; }; umount "$MNT" 2>/dev/null || diskutil unmount "$MNT" ;;
-  status) mounted && mount | grep -F " on $MNT (" || echo "not mounted" ;;
+  stop)   mounted || { echo "not mounted"; exit 0; }
+          umount "$MNT" 2>/dev/null || diskutil unmount "$MNT" >/dev/null 2>&1 || { healthy || drop; } ;;
+  status) if mounted; then
+            healthy && mount | grep -F " on $MNT (" || { echo "stale mount on $MNT. $(present || why_absent)"; exit 1; }
+          else echo "not mounted. $(present && echo 'Kindle is on the bus.' || why_absent)"; fi ;;
   watch)
     [ -x "$DIR/kmtpfs" ] || { echo "kmtpfs not built: run ./install.sh"; exit 1; }
     mkdir -p "$MNT"
@@ -44,6 +62,7 @@ case "${1:-status}" in
     log "watching for USB $(printf %04x "$VID"):$(printf %04x "$PID_USB")"
     while :; do
       until present; do sleep 2; done
+      if mounted && ! healthy; then log "stale mount (Kindle replugged or mode changed), removing it"; drop; fi
       if mounted; then   # mounted by hand: leave it alone until it goes away
         while mounted; do sleep 3; done
       else

@@ -236,7 +236,8 @@ static void mem_drop(mem_t *m) {   // freed now unless a handle is still open (t
 
 // ---------------------------------------------------------------- file handles and temp files
 
-typedef struct { uint32_t id; unsigned gen; mem_t *mem; int tmp; char tmppath[1024]; int dirty; } fh_t;
+typedef struct fh { uint32_t id; unsigned gen; mem_t *mem; int tmp; char tmppath[1024]; int dirty; struct fh *next; } fh_t;
+static fh_t *tmp_handles;   // open handles that edit a local copy: a path truncate must reach them too
 
 static int make_tmp(char *path, size_t n) {   // private temp file ($TMPDIR, 0600 via mkstemp)
     const char *d = getenv("TMPDIR");
@@ -342,7 +343,10 @@ static int x_readdir(const char *path, void *buf, fuse_fill_dir_t fill, off_t of
 static fh_t *new_fh(void) { fh_t *h = calloc(1, sizeof *h); if (h) h->tmp = -1; return h; }
 static void free_fh(fh_t *h) {
     if (h->mem) { h->mem->open--; if (h->mem->unlinked && !h->mem->open) { h->mem->unlinked = 0; mem_drop(h->mem); } }
-    if (h->tmp >= 0) { close(h->tmp); unlink(h->tmppath); }
+    if (h->tmp >= 0) {
+        for (fh_t **p = &tmp_handles; *p; p = &(*p)->next) if (*p == h) { *p = h->next; break; }
+        close(h->tmp); unlink(h->tmppath);
+    }
     free(h);
 }
 
@@ -368,6 +372,7 @@ static int x_open(const char *path, struct fuse_file_info *fi) {
         if ((h->tmp = make_tmp(h->tmppath, sizeof h->tmppath)) < 0) { rc = h->tmp; h->tmp = -1; free(h); return rc; }
         if (fi->flags & O_TRUNC) h->dirty = 1;
         else if (e.size && LIBMTP_Get_File_To_File_Descriptor(dev, e.id, h->tmp, NULL, NULL)) { note_error("download"); free_fh(h); return -EIO; }
+        h->next = tmp_handles; tmp_handles = h;
     }
     fi->fh = (uint64_t)(uintptr_t)h;
     return 0;
@@ -457,6 +462,7 @@ static int x_create(const char *path, mode_t mode, struct fuse_file_info *fi) {
         h->id = ex.id; h->dirty = 1;
     } else if ((rc = store(path, h->tmp, &h->id))) { free_fh(h); return rc; }
     h->gen = gen;
+    h->next = tmp_handles; tmp_handles = h;
     fi->fh = (uint64_t)(uintptr_t)h;
     return 0;
 }
@@ -467,6 +473,11 @@ static int truncate_path(const char *path, off_t size) {
     ent_t e; int rc = resolve(path, &e);
     if (rc) return rc;
     if (e.dir) return -EISDIR;
+    // NFS clients truncate by path while a writer holds the old content in its local copy (open without O_TRUNC)
+    int hit = 0;
+    for (fh_t *h = tmp_handles; h; h = h->next)
+        if (h->id == e.id && h->gen == gen) { if (ftruncate(h->tmp, size)) return -errno; h->dirty = 1; hit = 1; }
+    if (hit) return 0;   // stored when the handle flushes
     if ((uint64_t)size == e.size) return 0;
     char tp[1024]; int fd = make_tmp(tp, sizeof tp);
     if (fd < 0) return fd;
